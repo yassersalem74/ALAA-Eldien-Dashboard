@@ -80,13 +80,15 @@ function bookingRow(row) {
     title: label(field(row, 'serviceName')) ?? label(field(row, 'packageName')) ?? label(listing),
     serviceId: field(row, 'serviceId') ?? field(field(row, 'service'), 'id'),
     customer: field(row, 'customerName') ?? label(field(row, 'customer')),
-    partner: field(row, 'partnerName') ?? label(field(row, 'partner')),
+    partner: field(row, 'partnerName') ?? field(row, 'providerName') ?? label(field(row, 'partner') ?? field(row, 'provider')),
     date: field(row, 'date') ?? field(row, 'appointmentDate') ?? field(row, 'startDate'),
     from: field(row, 'from'),
     to: field(row, 'to'),
     status: field(row, 'status'),
     price: field(row, 'totalPrice'),
     currency: field(row, 'currency'),
+    governorate: field(row, 'governorateName') ?? label(field(row, 'governorate')),
+    neighborhood: field(row, 'neighborhoodName') ?? label(field(row, 'neighborhood')),
     recurrence: field(row, 'recurrence'),
     concurrencyStamp: field(row, 'concurrencyStamp') ?? field(row, 'packageSubscriptionConcurrencyStamp'),
     securityStamp: field(row, 'securityStamp') ?? field(row, 'concurrencyStamp'),
@@ -94,9 +96,9 @@ function bookingRow(row) {
 }
 
 export function createServicesApi(request) {
-  async function page(path, filters, normalize, options) {
+  async function page(path, filters, normalize, options, entity = path) {
     const data = await request(queryPath(`${base}/${path}`, filters), options)
-    const result = readPage(data, path, filters.page, filters.pageSize)
+    const result = readPage(data, entity, filters.page, filters.pageSize)
     return { ...result, rows: result.rows.map(normalize) }
   }
   const json = (path, method, body) => request(path, { method, body })
@@ -131,6 +133,13 @@ export function createServicesApi(request) {
     },
     deleteLocation: (kind, id) => json(idPath(`${base}/admin/${kind}`, id), 'DELETE'),
     listBookings: (kind, filters, options) => page(kind, filters, bookingRow, options),
+    listAdminBookings(kind, { page: number, pageSize, status, search, minTotalPrice, maxTotalPrice, governorateId, neighborhoodId, language }, options) {
+      if (kind !== 'appointments' && kind !== 'occurrences') throw new ApiError('This booking type has no admin directory.')
+      return page(`${kind}/admin`, {
+        page: number, pageSize, status, search, minTotalPrice, maxTotalPrice, governorateId, neighborhoodId,
+        ...(kind === 'appointments' && { language }),
+      }, bookingRow, options, kind)
+    },
     async getAvailability(id, date, options) {
       const data = await request(queryPath(idPath(`${base}/appointments/availabilities/service`, id), { date }), options)
       return collection(data, 'slots', 'timeSlots', 'availabilities', 'availableAppointments')

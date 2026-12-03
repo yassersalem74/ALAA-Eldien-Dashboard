@@ -44,7 +44,7 @@ test('account type is independent from role; unclassified and unknown roles rema
 test('missing admin routes and /me aliases never issue directory or delete requests', async () => {
   let calls = 0
   const request = async () => { calls++; return [] }
-  await assert.rejects(createUsersApi(request).list(), /not been provided/)
+  await assert.rejects(createUsersApi(request, { listPath: '' }).list(), /not been provided/)
   await assert.rejects(createUsersApi(request).deleteUser('u1'), /admin delete endpoint/)
   await assert.rejects(createUsersApi(request, { listPath: '/api/v1/users/me' }).list(), /current-account endpoint/)
   await assert.rejects(createUsersApi(request, { deletePath: '/api/v1/users/me?selected={id}' }).deleteUser('u1'), /current-account endpoint/)
@@ -65,6 +65,28 @@ test('admin list supports an explicit items response; delete encodes IDs and pro
   assert.equal(result.users[0].accountType, 'Company')
   await assert.rejects(api.deleteUser('a/b'), /Delete rejected/)
   assert.deepEqual(calls[1], { path: '/admin/users/a%2Fb', method: 'DELETE' })
+})
+
+test('the default admin user directory paginates and sends every documented filter including false flags', async () => {
+  const signal = new AbortController().signal
+  const api = createUsersApi(async (path, options) => {
+    const url = new URL(path, 'https://backend.example')
+    assert.equal(url.pathname, '/api/v1/admin/users')
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      page: '2', pageSize: '10', search: 'Store & owner', role: 'Company', isDeleted: 'false', isBanned: 'true',
+    })
+    assert.equal(options.signal, signal)
+    return {
+      Items: [{ UserId: 'u1', FullName: 'Store Owner', AccountType: 'Company', Roles: ['Company'], IsDeleted: false, IsBanned: true }],
+      Pagination: { TotalCount: 25, PageSize: 10 },
+    }
+  })
+  const result = await api.list({ page: 2, pageSize: 10, search: 'Store & owner', role: 'Company', isDeleted: false, isBanned: true, signal })
+  assert.equal(result.total, 25)
+  assert.equal(result.hasNext, true)
+  assert.equal(result.users[0].id, 'u1')
+  assert.equal(result.users[0].accountType, 'Company')
+  assert.equal(result.users[0].status, 'Banned')
 })
 
 test('company directory sends documented filters and preserves pagination and review fields', async () => {

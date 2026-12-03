@@ -12,8 +12,10 @@ const ratingsPath = id => `${withId(productPath, id)}/ratings`
 
 export function createCommerceApi(request, salesChannel) {
   const orderChannel = salesChannel.toLowerCase()
-  async function getOrders({ page, pageSize, status, scope }, options) {
-    const data = await request(queryPath(`/api/v1/orders/${scope === 'customer' ? 'customer' : 'partner'}`, { page, pageSize, status }), options)
+  async function getOrders({ page, pageSize, status, scope, role, salesChannel: channelFilter, paymentMethod, search }, options) {
+    const orderScope = scope === 'admin' || scope === 'customer' ? scope : 'partner'
+    const filters = { page, pageSize, status, ...(orderScope === 'admin' && { role, salesChannel: channelFilter || salesChannel, paymentMethod, search }) }
+    const data = await request(queryPath(`/api/v1/orders/${orderScope}`, filters), options)
     const result = readPage(data, 'orders', page, pageSize)
     return { ...result, rows: result.rows.map(orderRow) }
   }
@@ -81,7 +83,7 @@ export function createCommerceApi(request, salesChannel) {
       try {
         return await request(`${formPath}/product-subcategory/${encodeURIComponent(id)}`, options)
       } catch (error) {
-        if (error.status === 404 || ['ProductFormNotFound', 'ProductFormNotExist'].includes(error.code)) return null
+        if (['ProductFormNotFound', 'ProductFormNotExist'].includes(error.code ?? error.message)) return null
         throw error
       }
     },
@@ -168,17 +170,25 @@ function storeRow(store) {
 
 function channel(record) {
   const value = String(field(record, 'salesChannel') ?? '').trim().toLowerCase()
-  return value === 'marketplace' || value === 'store' ? value : ''
+  return ['marketplace', 'store', 'mixed'].includes(value) ? value : ''
 }
 
 function orderRow(order) {
   const items = field(order, 'items') ?? field(order, 'orderItems')
-  const itemChannels = Array.isArray(items) ? items.map(item => channel(item) || channel(field(item, 'product'))) : []
-  const salesChannel = channel(order) || (itemChannels.length && itemChannels.every(value => value === itemChannels[0]) ? itemChannels[0] : '')
+  const lineItems = Array.isArray(items) ? items.map(item => ({
+    name: field(item, 'productName') ?? recordName(field(item, 'product')),
+    quantity: field(item, 'quantity'),
+    id: field(item, 'id') ?? field(item, 'productId'),
+    salesChannel: channel(item) || channel(field(item, 'product')),
+  })) : []
+  const itemChannels = new Set(lineItems.map(item => item.salesChannel))
+  const mixed = itemChannels.has('mixed') || (itemChannels.has('store') && itemChannels.has('marketplace'))
+  const salesChannel = mixed ? 'mixed' : channel(order) || (itemChannels.size === 1 ? lineItems[0].salesChannel : '')
   return {
     id: field(order, 'id') ?? field(order, 'orderId'),
     number: field(order, 'orderNumber'),
     customer: field(order, 'customerName') ?? recordName(field(order, 'customer')),
+    partner: field(order, 'partnerName') ?? field(order, 'providerName') ?? recordName(field(order, 'partner') ?? field(order, 'provider')),
     date: field(order, 'createdAt') ?? field(order, 'orderDate') ?? field(order, 'createdOn'),
     items: field(order, 'itemCount') ?? (Array.isArray(items) ? items.length : undefined),
     amount: field(order, 'totalAmount') ?? field(order, 'totalPrice'),
@@ -187,11 +197,7 @@ function orderRow(order) {
     status: field(order, 'status'),
     salesChannel,
     concurrencyStamp: field(order, 'concurrencyStamp'),
-    lineItems: Array.isArray(items) ? items.map(item => ({
-      name: field(item, 'productName') ?? recordName(field(item, 'product')),
-      quantity: field(item, 'quantity'),
-      id: field(item, 'id') ?? field(item, 'productId'),
-    })) : [],
+    lineItems,
   }
 }
 

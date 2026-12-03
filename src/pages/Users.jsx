@@ -8,14 +8,14 @@ import { UserDetails } from '../components/UserDialogs'
 import UsersTable from '../components/UsersTable'
 
 const tabs = [
-  { id: 'individuals', label: 'Individuals', icon: 'users' },
+  { id: 'accounts', label: 'All users', icon: 'users' },
   { id: 'companies', label: 'Companies', icon: 'store' },
 ]
 
 export default function Users({ session, companyStatus }) {
   const api = useMemo(() => createUsersApi(session.request, apiConfig), [session.request])
   const status = COMPANY_STATUSES.includes(companyStatus) ? companyStatus : ''
-  const [activeTab, setActiveTab] = useState(!status && apiConfig.listPath ? 'individuals' : 'companies')
+  const [activeTab, setActiveTab] = useState(status ? 'companies' : 'accounts')
   const [showAccount, setShowAccount] = useState(false)
 
   function navigateTabs(event, index) {

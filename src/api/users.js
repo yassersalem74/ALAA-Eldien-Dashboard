@@ -24,33 +24,42 @@ function normalizeCompany(company) {
 
 export function normalizeUser(user) {
   if (!user || typeof user !== 'object' || Array.isArray(user)) throw new ApiError('The backend returned an invalid user record.')
-  const type = user.accountType ?? user.userType
-  const accountType = typeof type === 'string' ? ({ individual: 'Individual', company: 'Company' })[type.toLowerCase()] : undefined
-  const rawRoles = user.roles ?? user.role ?? []
-  const roles = (Array.isArray(rawRoles) ? rawRoles : [rawRoles]).filter(role => typeof role === 'string')
+  const type = field(user, 'accountType') ?? field(user, 'userType')
+  const accountType = typeof type === 'string' ? ({ individual: 'Individual', company: 'Company' })[type.trim().toLowerCase()] : undefined
+  const isCompany = field(user, 'isCompany')
+  const isActive = field(user, 'isActive')
+  const isDeleted = field(user, 'isDeleted')
+  const isBanned = field(user, 'isBanned')
+  const rawRoles = field(user, 'roles') ?? field(user, 'role') ?? []
+  const roles = (Array.isArray(rawRoles) ? rawRoles : [rawRoles])
+    .map(role => typeof role === 'string' ? role : field(role, 'name') ?? field(role, 'roleName'))
+    .filter(role => typeof role === 'string' && role.trim())
+  const email = field(user, 'email') || ''
   return {
-    id: user.id ?? user.userId ?? null,
-    name: user.fullName || user.name || [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email || 'Unnamed user',
-    email: user.email || '', phone: user.phoneNumber || user.phone || '',
-    accountType: accountType || (typeof user.isCompany === 'boolean' ? (user.isCompany ? 'Company' : 'Individual') : 'Unknown'),
-    roles, companyName: user.companyName || '', city: user.city || '',
-    joined: user.createdAt || user.joined || '', status: user.status || (typeof user.isActive === 'boolean' ? (user.isActive ? 'Active' : 'Inactive') : 'Not provided'),
+    id: field(user, 'id') ?? field(user, 'userId') ?? null,
+    name: field(user, 'fullName') || field(user, 'name') || [field(user, 'firstName'), field(user, 'lastName')].filter(Boolean).join(' ') || email || 'Unnamed user',
+    email, phone: field(user, 'phoneNumber') || field(user, 'phone') || '',
+    accountType: accountType || (typeof isCompany === 'boolean' ? (isCompany ? 'Company' : 'Individual') : 'Unknown'),
+    roles, companyName: field(user, 'companyName') || '', city: field(user, 'city') || '',
+    joined: field(user, 'createdAt') || field(user, 'joined') || '',
+    isDeleted, isBanned,
+    status: isDeleted === true ? 'Deleted' : isBanned === true ? 'Banned' : field(user, 'status') ||
+      (typeof isActive === 'boolean' ? (isActive ? 'Active' : 'Inactive') : 'Not provided'),
   }
 }
 
-export function createUsersApi(request, { listPath = '', deletePath = '' } = {}) {
+export function createUsersApi(request, { listPath = '/api/v1/admin/users', deletePath = '' } = {}) {
   return {
     async getMe(options) {
       return normalizeUser(await request('/api/v1/users/me', options))
     },
     changePassword: body => request('/api/v1/users/me/change-password', { method: 'POST', body }),
-    async list(options) {
+    async list({ page = 1, pageSize = 10, search, role, isDeleted, isBanned, ...options } = {}) {
       if (!listPath) throw new ApiError('The admin endpoint for listing users has not been provided.')
       if (/\/me\/?(?:\?|$)/i.test(listPath)) throw new ApiError('The current-account endpoint cannot be used as the user directory.')
-      const data = await request(listPath, options)
-      const records = Array.isArray(data) ? data : data?.items
-      if (!Array.isArray(records)) throw new ApiError('Expected a users array or an object containing items. Confirm the admin response schema.')
-      return { users: records.map(normalizeUser), total: Array.isArray(data) ? data.length : (data.totalCount ?? records.length) }
+      const data = await request(queryPath(listPath, { page, pageSize, search, role, isDeleted, isBanned }), options)
+      const { rows, ...pagination } = readPage(data, 'users', page, pageSize)
+      return { ...pagination, users: rows.map(normalizeUser) }
     },
     async listCompanies({ page, pageSize, search, status }, options) {
       const data = await request(queryPath(companiesPath, { pageNumber: page, pageSize, search, status }), options)

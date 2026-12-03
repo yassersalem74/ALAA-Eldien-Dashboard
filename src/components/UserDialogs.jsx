@@ -51,6 +51,8 @@ export function UserDetails({ user, title = 'User information', onClose }) {
     ['Email', user.email], ['Phone', user.phone], ['Account type', user.accountType],
     ['Roles', user.roles.join(', ')], ['Company', user.companyName], ['Location', user.city],
     ['Joined', user.joined], ['User ID', user.id],
+    ...(typeof user.isDeleted === 'boolean' ? [['Deleted', user.isDeleted ? 'Yes' : 'No']] : []),
+    ...(typeof user.isBanned === 'boolean' ? [['Banned', user.isBanned ? 'Yes' : 'No']] : []),
   ]
   return (
     <UserModal title={title} onClose={onClose}>

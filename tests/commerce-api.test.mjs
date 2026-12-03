@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCommerceApi } from '../src/api/commerce.js'
+import { createApiClient } from '../src/api/client.js'
 
 test('products use the Marketplace channel, search, taxonomy filters, and server pagination', async () => {
   const signal = new AbortController().signal
@@ -156,4 +157,36 @@ test('store directory and all-orders endpoints preserve account scope and concur
   assert.equal(calls[2].path, '/api/v1/orders/customer?page=2&pageSize=5&status=Pending')
   assert.deepEqual(calls[3], { path: '/api/v1/orders/o1/status', method: 'PUT', body: { status: 'CancelledByCustomer', concurrencyStamp: 'order-rev' } })
   assert.equal(calls[4].path, '/api/v1/orders')
+})
+
+test('admin orders support server-side channel, status, payment, search, and role filters', async () => {
+  const api = createCommerceApi(async path => {
+    const url = new URL(path, 'https://backend.example')
+    assert.equal(url.pathname, '/api/v1/orders/admin')
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      page: '2', pageSize: '10', status: 'Confirmed', role: 'Company',
+      salesChannel: 'Store', paymentMethod: 'CashOnDelivery', search: 'ORDER #1',
+    })
+    return {
+      Items: [{ Id: 'order-1', Items: [{ SalesChannel: 'Store' }, { Product: { SalesChannel: 'Marketplace' } }] }],
+      TotalCount: 30,
+    }
+  }, 'Store')
+  const orders = await api.getOrders({
+    page: 2, pageSize: 10, scope: 'admin', status: 'Confirmed', role: 'Company', paymentMethod: 'CashOnDelivery', search: 'ORDER #1',
+  })
+  assert.equal(orders.total, 30)
+  assert.equal(orders.rows[0].salesChannel, 'mixed')
+  assert.deepEqual(orders.rows[0].lineItems.map(item => item.salesChannel), ['store', 'marketplace'])
+})
+
+test('a successful empty product-form response opens a new form and an invalid subcategory remains an error', async () => {
+  const request = createApiClient({ baseUrl: 'https://backend.example', fetchImpl: async url => (
+    url.endsWith('/new-subcategory')
+      ? Response.json({ isSuccess: true, data: null })
+      : Response.json({ isSuccess: false, error: { code: 'InvalidSubcategory', message: 'Subcategory missing' } }, { status: 404 })
+  ) })
+  const api = createCommerceApi(request, 'Store')
+  assert.equal(await api.getForm('new-subcategory'), null)
+  await assert.rejects(api.getForm('missing-subcategory'), { status: 404, code: 'InvalidSubcategory' })
 })

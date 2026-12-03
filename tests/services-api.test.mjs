@@ -71,3 +71,26 @@ test('location administration uses the selected governorate and retains update s
     { path: '/api/v1/admin/neighborhoods/n%2F1', method: 'DELETE', body: undefined },
   ])
 })
+
+test('admin bookings use the documented status and location filters without a participant scope', async () => {
+  const calls = []
+  const api = createServicesApi(async path => {
+    const url = new URL(path, 'https://backend.example')
+    calls.push([url.pathname, Object.fromEntries(url.searchParams)])
+    const kind = url.pathname.split('/')[3]
+    return { [kind]: [{ id: 'record-1', provider: { name: 'Test Provider' }, status: 'Completed' }], totalCount: 21 }
+  })
+  const filters = {
+    page: 2, pageSize: 10, status: 'Completed', search: 'Home care', minTotalPrice: 0, maxTotalPrice: 100,
+    governorateId: 'g/1', neighborhoodId: 'n1',
+  }
+  const appointments = await api.listAdminBookings('appointments', { ...filters, language: 'ar', ByMe: true })
+  const occurrences = await api.listAdminBookings('occurrences', { ...filters, language: 'ar', ByMe: false })
+  assert.equal(appointments.rows[0].partner, 'Test Provider')
+  assert.equal(occurrences.hasNext, true)
+  const query = Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, String(value)]))
+  assert.deepEqual(calls, [
+    ['/api/v1/appointments/admin', { ...query, language: 'ar' }],
+    ['/api/v1/occurrences/admin', query],
+  ])
+})

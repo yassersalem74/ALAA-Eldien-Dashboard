@@ -3,6 +3,7 @@ import { apiConfig } from '../api/config'
 import { USER_ROLES } from '../api/users'
 import useApiData from '../hooks/useApiData'
 import DataTable from './DataTable'
+import Icon from './Icon'
 import { Avatar, StatusBadge } from './UI'
 import { DeleteUserDialog, UserDetails } from './UserDialogs'
 
@@ -11,17 +12,14 @@ function sameUser(user, account) {
 }
 
 export default function UsersTable({ api, currentUser }) {
-  const enabled = Boolean(apiConfig.listPath)
-  const load = useCallback(signal => api.list({ signal }), [api])
-  const directory = useApiData(load, enabled)
-  const [role, setRole] = useState('')
-  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [filters, setFilters] = useState({})
   const [dialog, setDialog] = useState(null)
   const [notice, setNotice] = useState('')
-  const users = directory.data?.users ?? []
-  const rows = users.filter(user => user.accountType !== 'Company' && (
-    !role || user.roles.some(item => item.toLowerCase() === role.toLowerCase())
-  ))
+  const pageSize = 10
+  const load = useCallback(signal => api.list({ page, pageSize, ...filters, signal }), [api, page, filters])
+  const directory = useApiData(load)
+  const data = directory.data
   const canDelete = Boolean(currentUser.id != null && apiConfig.deletePath.includes('{id}'))
   const columns = [
     {
@@ -43,7 +41,7 @@ export default function UsersTable({ api, currentUser }) {
       render: row => (
         <span className="flex items-center gap-2">
           <button type="button" className="btn-secondary" onClick={() => setDialog({ kind: 'details', row })}>View details</button>
-          {canDelete && row.id != null && row.id !== '' && !sameUser(row, currentUser) && (
+          {canDelete && row.id != null && row.id !== '' && row.isDeleted !== true && !sameUser(row, currentUser) && (
             <button type="button" className="btn-secondary !text-red-700" onClick={() => setDialog({ kind: 'delete', row })}>Delete</button>
           )}
         </span>
@@ -60,24 +58,30 @@ export default function UsersTable({ api, currentUser }) {
 
   return (
     <>
-      {enabled && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <input type="search" className="field w-48" aria-label="Search individuals" placeholder="Search individuals"
-            value={query} onChange={event => setQuery(event.target.value)} />
-          <select className="field" aria-label="Filter by role" value={role} onChange={event => setRole(event.target.value)}>
+      {notice && <p role="status" className="mb-4 rounded-lg bg-emerald-50 px-4 py-3 text-xs text-emerald-800">{notice}</p>}
+      <DataTable title="User directory" rows={data?.users} columns={columns} showDetails={false}
+        loading={directory.loading} error={directory.error?.message} onRetry={directory.reload}
+        pageSize={data?.pageSize ?? pageSize} pagination={{ page, total: data?.total, hasNext: data?.hasNext, onChange: setPage }}
+        emptyMessage={Object.values(filters).some(Boolean) ? 'No users match these filters.' : 'No users found.'}
+        controls={<form role="search" className="flex flex-wrap gap-2" onSubmit={event => {
+          event.preventDefault()
+          const { search, role, isDeleted, isBanned } = Object.fromEntries(new FormData(event.currentTarget))
+          setFilters({ search: search.trim(), role, isDeleted, isBanned })
+          setPage(1)
+        }}>
+          <input type="search" className="field w-44" name="search" aria-label="Search users" placeholder="Search users" />
+          <select className="field" name="role" aria-label="Filter users by role">
             <option value="">All roles</option>
             {USER_ROLES.map(item => <option key={item}>{item}</option>)}
           </select>
-        </div>
-      )}
-      {notice && <p role="status" className="mb-4 rounded-lg bg-emerald-50 px-4 py-3 text-xs text-emerald-800">{notice}</p>}
-      {directory.data?.total > users.length && (
-        <p className="mb-4 text-xs text-slate-600">Loaded {users.length} of {directory.data.total} accounts from the directory.</p>
-      )}
-      <DataTable key={JSON.stringify([role, query.trim()])} title="Individual accounts" rows={rows} columns={columns}
-        search={query.trim()} controls={false} showDetails={false} loading={directory.loading}
-        error={enabled ? directory.error?.message : 'An admin endpoint for listing individual users is required.'}
-        onRetry={enabled ? directory.reload : undefined} emptyMessage={query || role ? 'No individual accounts match these filters.' : 'No individual accounts found.'} />
+          <select className="field" name="isDeleted" aria-label="Filter deleted users">
+            <option value="">Any deletion status</option><option value="false">Current accounts</option><option value="true">Deleted accounts</option>
+          </select>
+          <select className="field" name="isBanned" aria-label="Filter banned users">
+            <option value="">Any ban status</option><option value="true">Banned</option><option value="false">Unbanned</option>
+          </select>
+          <button type="submit" className="btn-secondary"><Icon name="search" size={15} /> Apply filters</button>
+        </form>} />
       {dialog?.kind === 'details' && <UserDetails user={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'delete' && <DeleteUserDialog user={dialog.row} onDelete={remove} onClose={() => setDialog(null)} />}
     </>

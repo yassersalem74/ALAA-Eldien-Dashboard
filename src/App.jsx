@@ -92,7 +92,8 @@ function Dashboard({ session, onSignOut }) {
   useEffect(() => { const navigate = () => { setFragment(currentPath()); setMobileOpen(false) }; window.addEventListener('hashchange', navigate); return () => window.removeEventListener('hashchange', navigate) }, [])
   const [path, query] = fragment.split('?', 2)
   const options = new URLSearchParams(query)
-  const initialScope = options.get('scope') === 'customer' ? 'customer' : 'partner'
+  const scope = options.get('scope')
+  const initialScope = scope === 'customer' || scope === 'partner' ? scope : 'admin'
   const commerceRoute = /^(marketplace|store)\/(?:(categories|sub-categories)(?:\/([^/]+)(?:\/([^/]+)\/form)?)?|(products|orders))$/.exec(path)
   const [, channelPath, taxonomy, categoryId, subcategoryId, listing] = commerceRoute ?? []
   const salesChannel = channelPath === 'store' ? 'Store' : 'Marketplace'
@@ -135,7 +136,7 @@ function Dashboard({ session, onSignOut }) {
           : path === 'orders' ? <CommerceOrders key={fragment} request={session.request} initialScope={initialScope} />
           : path === 'store/directory' ? <Stores request={session.request} />
           : path === 'governorates' || path === 'neighborhoods' ? <Locations key={path} kind={path} request={session.request} />
-          : ServicePage ? <ServicePage key={fragment} kind={path} request={session.request} partner={options.get('scope') === 'partner'} />
+          : ServicePage ? <ServicePage key={fragment} kind={path} request={session.request} initialScope={initialScope} />
           : <div className="panel p-12 text-center"><h1 className="text-xl font-semibold">Page not found</h1><a href="#/home" className="btn-primary mt-5 inline-flex">Go to Home</a></div>}
         <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5 text-[10px] text-slate-400"><p>© 2026 Alaa Eldien. All rights reserved.</p><p>Admin dashboard</p></footer>
       </main>
