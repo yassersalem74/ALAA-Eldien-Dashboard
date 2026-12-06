@@ -107,7 +107,7 @@ test('Store products request the Store channel and order rows stay on their resp
   assert.equal(storeOrders.hasUnclassifiedOrders, true)
 })
 
-test('product details preserve form values, and product and rating writes use the documented paths', async () => {
+test('product details and ratings use read-only requests and preserve form values', async () => {
   const calls = []
   const api = createCommerceApi(async (path, options) => {
     calls.push({ path, ...options })
@@ -122,20 +122,15 @@ test('product details preserve form values, and product and rating writes use th
   assert.equal(product.formId, 'form/1')
   assert.equal(product.values.extras, '["blue"]')
   assert.equal(product.name, 'Bag')
-  const multipart = new FormData()
-  multipart.set('price', '0')
-  await api.saveProduct(product.formId, null, multipart)
-  await api.saveProduct(product.formId, product.id, multipart)
   const [rating] = await api.getRatings(product.id)
-  await api.saveRating(product.id, { rating: 5, concurrencyStamp: rating.concurrencyStamp }, true)
-  await api.deleteProduct(product.id)
+  assert.equal(rating.rating, 4)
+  assert.equal(api.saveProduct, undefined)
+  assert.equal(api.deleteProduct, undefined)
+  assert.equal(api.saveRating, undefined)
+  assert.equal(api.createOrder, undefined)
   assert.deepEqual(calls.map(({ path, method }) => [method ?? 'GET', path]), [
     ['GET', '/api/v1/product/p%2F1'],
-    ['POST', '/api/v1/product/product-form/form%2F1'],
-    ['PUT', '/api/v1/product/product-form/form%2F1/p%2F1'],
     ['GET', '/api/v1/product/p%2F1/ratings'],
-    ['PUT', '/api/v1/product/p%2F1/ratings'],
-    ['DELETE', '/api/v1/product/p%2F1'],
   ])
 })
 
@@ -153,10 +148,10 @@ test('store directory and all-orders endpoints preserve account scope and concur
   const orders = await api.getOrders({ scope: 'customer', page: 2, pageSize: 5, status: 'Pending' })
   assert.equal(orders.rows[0].salesChannel, '')
   await api.changeOrderStatus('o1', { status: 'CancelledByCustomer', concurrencyStamp: orders.rows[0].concurrencyStamp })
-  await api.createOrder({ items: [{ productId: 'p1', quantity: 2, productConcurrencyStamp: 'product-rev' }] })
   assert.equal(calls[2].path, '/api/v1/orders/customer?page=2&pageSize=5&status=Pending')
   assert.deepEqual(calls[3], { path: '/api/v1/orders/o1/status', method: 'PUT', body: { status: 'CancelledByCustomer', concurrencyStamp: 'order-rev' } })
-  assert.equal(calls[4].path, '/api/v1/orders')
+  assert.equal(api.saveStore, undefined)
+  assert.equal(api.deleteStore, undefined)
 })
 
 test('admin orders support server-side channel, status, payment, search, and role filters', async () => {
@@ -189,4 +184,24 @@ test('a successful empty product-form response opens a new form and an invalid s
   const api = createCommerceApi(request, 'Store')
   assert.equal(await api.getForm('new-subcategory'), null)
   await assert.rejects(api.getForm('missing-subcategory'), { status: 404, code: 'InvalidSubcategory' })
+})
+
+test('Marketplace and Store use API names and image URLs for wrapped product rows', async () => {
+  for (const channel of ['Store', 'Marketplace']) {
+    const api = createCommerceApi(async path => {
+      assert.equal(path, `/api/v1/product?page=1&pageSize=10&salesChannel=${channel}`)
+      return { items: [
+        {
+          Product: { Id: 'p1', Name: 'Unnamed Product', MainImage: { Url: 'https://example.com/main.jpg' } },
+          Attributes: { product_name: ' Canvas bag ' },
+        },
+        { ProductId: 'p2', Title: 'Linen pouch', Images: [{ ImageUrl: 'https://example.com/first.jpg' }] },
+      ] }
+    }, channel)
+    const { rows } = await api.getProducts({ page: 1, pageSize: 10 })
+    assert.deepEqual(rows.map(({ id, name, image }) => ({ id, name, image })), [
+      { id: 'p1', name: 'Canvas bag', image: 'https://example.com/main.jpg' },
+      { id: 'p2', name: 'Linen pouch', image: 'https://example.com/first.jpg' },
+    ])
+  }
 })

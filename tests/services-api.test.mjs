@@ -27,33 +27,26 @@ test('service listing, details, names and availability use the documented querie
   ])
 })
 
-test('write endpoints use the documented methods and preserve stamps and multipart forms', async () => {
+test('service-name management and appointment actions use the documented methods and stamps', async () => {
   const calls = []
   const api = createServicesApi(async (path, options) => { calls.push({ path, ...options }) })
-  const multipart = new FormData()
-  multipart.set('serviceNameId', 'n1')
-  await api.saveListing('services', null, multipart)
-  await api.saveListing('packages', 'p1', multipart)
-  await api.deleteListing('services', 's1')
+  assert.equal(api.saveListing, undefined)
+  assert.equal(api.deleteListing, undefined)
   await api.saveName(null, { nameEn: 'Cleaning' })
   await api.saveName('n1', { nameEn: 'Cleaning', concurrencyStamp: 'name-rev' })
   await api.deleteName('n1')
-  await api.bookAppointment('s1', { date: '2026-11-25', from: '09:00', to: '10:00' })
   await api.changeAppointment('a/1', 'Accepted', 'a+b')
   await api.reschedule('a1', { date: '2026-11-26', concurrencyStamp: 'appointment-rev' })
   await api.complete('appointments', 'a1', { star: 5 })
-  await api.subscribe('p1', { packageConcurrencyStamp: 'package-rev' })
   await api.changeSubscription('sub1', { status: 'Cancelled', packageSubscriptionConcurrencyStamp: 'subscription-rev' })
   await api.complete('occurrences', 'o1', { star: 4, concurrencyStamp: 'occurrence-rev' })
   assert.deepEqual(calls.map(({ path, method }) => `${method} ${path}`), [
-    'POST /api/v1/services', 'PUT /api/v1/packages/p1', 'DELETE /api/v1/services/s1',
     'POST /api/v1/admin/service-names', 'PUT /api/v1/admin/service-names/n1', 'DELETE /api/v1/admin/service-names/n1',
-    'POST /api/v1/appointments/book/service/s1', 'PATCH /api/v1/appointments/a%2F1/change-status?status=Accepted&securityStamp=a%2Bb',
+    'PATCH /api/v1/appointments/a%2F1/change-status?status=Accepted&securityStamp=a%2Bb',
     'PUT /api/v1/appointments/a1/reschedule', 'POST /api/v1/appointments/a1/completed',
-    'POST /api/v1/subscriptions/package/p1', 'PATCH /api/v1/subscriptions/sub1/change-status', 'POST /api/v1/occurrences/o1/completed',
+    'PATCH /api/v1/subscriptions/sub1/change-status', 'POST /api/v1/occurrences/o1/completed',
   ])
-  assert.equal(calls[1].body, multipart)
-  assert.equal(calls[11].body.packageSubscriptionConcurrencyStamp, 'subscription-rev')
+  assert.equal(calls[6].body.packageSubscriptionConcurrencyStamp, 'subscription-rev')
   assert.throws(() => api.changeAppointment('a1', 'Accepted'), /security stamp/)
 })
 

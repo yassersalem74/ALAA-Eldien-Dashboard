@@ -37,7 +37,7 @@ export function normalizeUser(user) {
   const email = field(user, 'email') || ''
   return {
     id: field(user, 'id') ?? field(user, 'userId') ?? null,
-    name: field(user, 'fullName') || field(user, 'name') || [field(user, 'firstName'), field(user, 'lastName')].filter(Boolean).join(' ') || email || 'Unnamed user',
+    name: field(user, 'fullName') || field(user, 'name') || [field(user, 'firstName'), field(user, 'lastName')].filter(Boolean).join(' ') || field(user, 'userName') || email,
     email, phone: field(user, 'phoneNumber') || field(user, 'phone') || '',
     accountType: accountType || (typeof isCompany === 'boolean' ? (isCompany ? 'Company' : 'Individual') : 'Unknown'),
     roles, companyName: field(user, 'companyName') || '', city: field(user, 'city') || '',
@@ -68,6 +68,7 @@ export function createUsersApi(request, { listPath = '/api/v1/admin/users', dele
     },
     async reviewCompany(id, { isApproved, adminNote, concurrencyStamp }) {
       if (id == null || String(id).trim() === '') throw new ApiError('A company ID is required.')
+      if (typeof isApproved !== 'boolean') throw new ApiError('Choose Accept or Refuse.')
       return request(`${companiesPath}/${encodeURIComponent(id)}`, {
         method: 'PUT',
         body: { isApproved, adminNote: adminNote?.trim() || null, concurrencyStamp: concurrencyStamp ?? null },

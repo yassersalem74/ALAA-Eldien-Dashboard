@@ -116,12 +116,17 @@ test('company review sends a decision, note, and concurrency stamp to the encode
   const calls = []
   const api = createUsersApi(async (path, options) => { calls.push({ path, ...options }) })
   await api.reviewCompany('company/1', { isApproved: false, adminNote: '  Needs review  ', concurrencyStamp: 'rev-1' })
+  await api.reviewCompany('company/1', { isApproved: true, concurrencyStamp: 'rev-2' })
   assert.deepEqual(calls, [{
     path: '/api/v1/admin/companies/company%2F1', method: 'PUT',
     body: { isApproved: false, adminNote: 'Needs review', concurrencyStamp: 'rev-1' },
+  }, {
+    path: '/api/v1/admin/companies/company%2F1', method: 'PUT',
+    body: { isApproved: true, adminNote: null, concurrencyStamp: 'rev-2' },
   }])
   await assert.rejects(api.reviewCompany('', {}), /ID is required/)
-  assert.equal(calls.length, 1)
+  await assert.rejects(api.reviewCompany('company/1', {}), /Choose Accept or Refuse/)
+  assert.equal(calls.length, 2)
 })
 
 test('login sends the Swagger request field names and refuses success messages without JWTs', async () => {
@@ -137,4 +142,9 @@ test('API paths cannot redirect credentials to an unrelated URL', async () => {
   const request = createApiClient({ baseUrl: 'https://backend.example', fetchImpl: async () => { called = true } })
   await assert.rejects(request('//other.example/users'), /relative paths/)
   assert.equal(called, false)
+})
+
+test('user names come from account data without an invented name', () => {
+  assert.equal(normalizeUser({ UserName: 'store-owner' }).name, 'store-owner')
+  assert.equal(normalizeUser({ UserId: 'review-user' }).name, '')
 })

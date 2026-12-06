@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { categoryRows, createCommerceApi } from '../api/commerce'
-import { createServicesApi } from '../api/services'
-import CommerceProductActions from '../components/CommerceProductActions'
+import CommerceProductDetails from '../components/CommerceProductDetails'
 import DataTable from '../components/DataTable'
 import Icon from '../components/Icon'
 import { PageHeading, TableThumbnail } from '../components/UI'
@@ -16,8 +15,8 @@ const columns = [
       <div className="flex items-center gap-3">
         <TableThumbnail image={row.image} />
         <div className="min-w-0">
-          <p className="max-w-64 whitespace-normal break-words font-semibold text-[#172b46]">{row.name || 'Unnamed product'}</p>
-          {row.id != null && <p className="mt-1 max-w-48 truncate text-[11px] text-slate-500" title={String(row.id)}>{row.id}</p>}
+          <p className="max-w-64 whitespace-normal break-words font-semibold text-[#172b46]">{row.name || row.id}</p>
+          {row.name && row.id != null && <p className="mt-1 max-w-48 truncate text-[11px] text-slate-500" title={String(row.id)}>{row.id}</p>}
         </div>
       </div>
     ),
@@ -28,21 +27,30 @@ const columns = [
   { key: 'quantity', label: 'Quantity' },
 ]
 
-export default function CommerceProducts({ request, salesChannel, account }) {
+export default function CommerceProducts({ request, salesChannel }) {
   const api = useMemo(() => createCommerceApi(request, salesChannel), [request, salesChannel])
-  const locationApi = useMemo(() => createServicesApi(request), [request])
   const [categoryId, setCategoryId] = useState('')
   const [subcategoryId, setSubcategoryId] = useState('')
   const [filters, setFilters] = useState({})
   const [page, setPage] = useState(1)
   const [selection, setSelection] = useState(null)
-  const [notice, setNotice] = useState('')
 
   const loadCategories = useCallback(async signal => categoryRows(await api.getCategories({ signal })), [api])
   const loadSubcategories = useCallback(async signal => categoryRows(await api.getSubcategories(categoryId, { signal }), true), [api, categoryId])
-  const loadProducts = useCallback(signal => api.getProducts({
-    page, pageSize, categoryId, subcategoryId, ...filters,
-  }, { signal }), [api, page, categoryId, subcategoryId, filters])
+  const loadProducts = useCallback(async signal => {
+    const result = await api.getProducts({ page, pageSize, categoryId, subcategoryId, ...filters }, { signal })
+    const rows = await Promise.all(result.rows.map(async row => {
+      if (!row.id || (row.name && row.image)) return row
+      try {
+        const detail = await api.getProduct(row.id, { signal })
+        return { ...row, name: row.name ?? detail.name, image: row.image ?? detail.image }
+      } catch (error) {
+        if (signal.aborted) throw error
+        return row
+      }
+    }))
+    return { ...result, rows }
+  }, [api, page, categoryId, subcategoryId, filters])
   const categories = useApiData(loadCategories)
   const subcategories = useApiData(loadSubcategories, Boolean(categoryId))
   const products = useApiData(loadProducts)
@@ -53,15 +61,12 @@ export default function CommerceProducts({ request, salesChannel, account }) {
   }))
   const actions = {
     key: 'actions', label: 'Actions', render: row => row.id != null && <button className="btn-secondary" type="button"
-      onClick={() => setSelection({ mode: 'view', row })}>View details</button>,
+      onClick={() => setSelection(row)}>View details</button>,
   }
 
   return (
     <>
-      <PageHeading eyebrow={salesChannel.toUpperCase()} title="Products">
-        <button className="btn-primary" type="button" onClick={() => setSelection({ mode: 'edit' })}><Icon name="plus" size={16} /> Add product</button>
-      </PageHeading>
-      {notice && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800" role="status">{notice}</p>}
+      <PageHeading eyebrow={salesChannel.toUpperCase()} title="Products" />
       <DataTable title="Product catalog" rows={rows} columns={[...columns, actions]} pageSize={products.data?.pageSize ?? pageSize} showDetails={false}
         loading={products.loading} error={products.error?.message} onRetry={products.reload}
         emptyMessage={Object.values(filters).some(Boolean) || categoryId ? 'No products match these filters.' : `No ${salesChannel} products yet.`}
@@ -107,8 +112,7 @@ export default function CommerceProducts({ request, salesChannel, account }) {
           </div>
         }
       />
-      {selection && <CommerceProductActions api={api} locationApi={locationApi} selection={selection} account={account}
-        onClose={() => setSelection(null)} onSaved={message => { setNotice(message); products.reload() }} />}
+      {selection && <CommerceProductDetails api={api} row={selection} onClose={() => setSelection(null)} />}
     </>
   )
 }

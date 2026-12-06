@@ -20,6 +20,7 @@ export default function UsersTable({ api, currentUser }) {
   const load = useCallback(signal => api.list({ page, pageSize, ...filters, signal }), [api, page, filters])
   const directory = useApiData(load)
   const data = directory.data
+  const hasStatus = data?.users.some(row => row.status && row.status !== 'Not provided')
   const canDelete = Boolean(currentUser.id != null && apiConfig.deletePath.includes('{id}'))
   const columns = [
     {
@@ -27,15 +28,14 @@ export default function UsersTable({ api, currentUser }) {
       render: (row, index) => (
         <div className="flex items-center gap-3">
           <Avatar name={row.name} index={index} />
-          <span className="font-semibold text-[#172b46]">{row.name}{sameUser(row, currentUser) && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}</span>
+          <span className="font-semibold text-[#172b46]">{row.name || row.id}{sameUser(row, currentUser) && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}</span>
         </div>
       ),
     },
     { key: 'email', label: 'Email', render: row => row.email || '—' },
-    { key: 'phone', label: 'Phone', render: row => row.phone || '—' },
     { key: 'roles', label: 'Roles', render: row => row.roles.join(', ') || '—' },
-    { key: 'accountType', label: 'Account type', render: row => row.accountType === 'Unknown' ? 'Unclassified' : row.accountType },
-    { key: 'status', label: 'Status', render: row => <StatusBadge status={row.status} /> },
+    ...(hasStatus ? [{ key: 'status', label: 'Status', render: row => row.status && row.status !== 'Not provided'
+      ? <StatusBadge status={row.status} /> : null }] : []),
     {
       key: 'actions', label: 'Actions',
       render: row => (

@@ -107,11 +107,6 @@ export function createServicesApi(request) {
     async getService(id, language, options) {
       return listingRow(await request(queryPath(idPath(`${base}/services`, id), { language }), options))
     },
-    saveListing(kind, id, body) {
-      const path = `${base}/${kind}`
-      return json(id == null ? path : idPath(path, id), id == null ? 'POST' : 'PUT', body)
-    },
-    deleteListing: (kind, id) => json(idPath(`${base}/${kind}`, id), 'DELETE'),
     async getNames(language, search, options) {
       const data = await request(queryPath(`${base}/service-names`, { language, search }), options)
       return collection(data, 'serviceNames', 'names').map(namedRow)
@@ -147,13 +142,11 @@ export function createServicesApi(request) {
         .map(slot => ({ from: field(slot, 'from') ?? field(slot, 'startTime'), to: field(slot, 'to') ?? field(slot, 'endTime') }))
         .filter(slot => slot.from && slot.to)
     },
-    bookAppointment: (id, body) => json(idPath(`${base}/appointments/book/service`, id), 'POST', body),
     changeAppointment(id, status, securityStamp) {
       if (!securityStamp) throw new ApiError('This appointment has no security stamp. Refresh the appointment list.')
       return json(queryPath(`${idPath(`${base}/appointments`, id)}/change-status`, { status, securityStamp }), 'PATCH')
     },
     reschedule: (id, body) => json(`${idPath(`${base}/appointments`, id)}/reschedule`, 'PUT', body),
-    subscribe: (id, body) => json(idPath(`${base}/subscriptions/package`, id), 'POST', body),
     changeSubscription: (id, body) => json(`${idPath(`${base}/subscriptions`, id)}/change-status`, 'PATCH', body),
     complete: (kind, id, body) => json(`${idPath(`${base}/${kind}`, id)}/completed`, 'POST', body),
   }

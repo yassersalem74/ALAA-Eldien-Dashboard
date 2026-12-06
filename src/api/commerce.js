@@ -38,17 +38,11 @@ export function createCommerceApi(request, salesChannel) {
       }
     },
     getOrders,
-    createOrder: body => request('/api/v1/orders', { method: 'POST', body }),
     changeOrderStatus: (id, body) => request(`${withId('/api/v1/orders', id)}/status`, { method: 'PUT', body }),
     async getProduct(id, options) {
       const data = await request(withId(productPath, id), options)
-      return productRow(field(data, 'product') ?? data)
+      return productRow(data)
     },
-    saveProduct(formId, id, body) {
-      const path = withId(`${productPath}/product-form`, formId)
-      return request(id == null ? path : withId(path, id), { method: id == null ? 'POST' : 'PUT', body })
-    },
-    deleteProduct: id => request(withId(productPath, id), { method: 'DELETE' }),
     async getRatings(id, options) {
       const data = await request(ratingsPath(id), options)
       return readPage(data, 'ratings', 1, 10).rows.map(rating => ({
@@ -61,7 +55,6 @@ export function createCommerceApi(request, salesChannel) {
         concurrencyStamp: field(rating, 'concurrencyStamp'),
       }))
     },
-    saveRating: (id, body, updating) => request(ratingsPath(id), { method: updating ? 'PUT' : 'POST', body }),
     async getStores(options) {
       const data = await request(storePath, options)
       return readPage(data, 'stores', 1, 10).rows.map(storeRow)
@@ -75,10 +68,6 @@ export function createCommerceApi(request, salesChannel) {
         throw error
       }
     },
-    saveStore(id, body) {
-      return request(id == null ? storePath : withId(storePath, id), { method: id == null ? 'POST' : 'PUT', body })
-    },
-    deleteStore: id => request(withId(storePath, id), { method: 'DELETE' }),
     async getForm(id, options) {
       try {
         return await request(`${formPath}/product-subcategory/${encodeURIComponent(id)}`, options)
@@ -117,24 +106,34 @@ function recordName(record) {
 }
 
 function recordImage(image) {
-  return typeof image === 'string' ? image : field(image, 'url') ?? field(image, 'imageUrl')
+  const url = typeof image === 'string' ? image : field(image, 'url') ?? field(image, 'imageUrl') ?? field(image, 'path')
+  return typeof url === 'string' ? url.trim() : undefined
 }
 
-function productRow(product) {
-  let attributes = field(product, 'keyValuePairs') ?? field(product, 'keyValuePairsJson')
+function productRow(data) {
+  const product = field(data, 'product') ?? data
+  const read = key => field(product, key) ?? field(data, key)
+  let attributes = read('keyValuePairs') ?? read('keyValuePairsJson') ?? read('attributes')
   if (typeof attributes === 'string') {
     try { attributes = JSON.parse(attributes) } catch { attributes = undefined }
   }
   const values = Array.isArray(attributes)
     ? Object.fromEntries(attributes.filter(item => typeof field(item, 'key') === 'string').map(item => [field(item, 'key'), field(item, 'value')]))
     : attributes && typeof attributes === 'object' ? attributes : {}
-  const productName = Object.entries(values).find(([key]) => ['productname', 'productnamee'].includes(key.toLowerCase()))?.[1]
+  const nameKeys = ['productname', 'productnamee', 'producttitle', 'name', 'title']
+  const productName = Object.entries(values)
+    .find(([key, value]) => nameKeys.includes(key.toLowerCase().replace(/[\s_-]/g, '')) && typeof value === 'string' && value.trim())?.[1]
+  const name = [read('name'), read('productName'), read('title'), productName]
+    .find(value => typeof value === 'string' && value.trim() && !/^unnamed product$/i.test(value.trim()))?.trim()
+  const images = imageEntries(read('images') ?? read('imageUrls'))
+  const image = [read('mainImageUrl'), read('mainImage'), read('imageUrl'), read('thumbnailUrl'), read('image')]
+    .map(recordImage).find(Boolean) ?? images[0]
   const category = field(product, 'category') ?? field(product, 'productCategory')
   const subcategory = field(product, 'subcategory') ?? field(product, 'productSubcategory')
 
   return {
-    id: field(product, 'id') ?? field(product, 'productId'),
-    name: field(product, 'name') || field(product, 'productName') || productName,
+    id: read('id') ?? read('productId'),
+    name, image, images,
     categoryId: field(product, 'categoryId') ?? field(product, 'productCategoryId') ?? field(category, 'id'),
     category: field(product, 'categoryName') ?? recordName(category),
     subcategoryId: field(product, 'subcategoryId') ?? field(product, 'productSubcategoryId') ?? field(subcategory, 'id'),
@@ -142,8 +141,6 @@ function productRow(product) {
     price: field(product, 'price'),
     currency: field(product, 'currency'),
     quantity: field(product, 'totalQuantity') ?? field(product, 'quantity'),
-    image: recordImage(field(product, 'mainImageUrl') ?? field(product, 'mainImage') ?? field(product, 'imageUrl')),
-    images: imageEntries(field(product, 'images') ?? field(product, 'imageUrls')),
     description: field(product, 'description'),
     values,
     formId: field(product, 'productFormId') ?? field(product, 'formId') ?? field(field(product, 'productForm'), 'id'),

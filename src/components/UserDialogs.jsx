@@ -31,14 +31,14 @@ function AccountInfo({ name, status, info }) {
         <Avatar name={name} />
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold text-slate-700">{name}</p>
-          <div className="mt-1"><StatusBadge status={status} /></div>
+          {status && status !== 'Not provided' && <div className="mt-1"><StatusBadge status={status} /></div>}
         </div>
       </div>
       <dl className="divide-y divide-slate-100">
-        {info.map(([label, value]) => (
+        {info.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
           <div key={label} className="grid grid-cols-[100px_1fr] gap-3 py-3 text-xs">
             <dt className="text-slate-500">{label}</dt>
-            <dd className="break-words text-right font-medium text-slate-700">{value || '—'}</dd>
+            <dd className="break-words text-right font-medium text-slate-700">{value}</dd>
           </div>
         ))}
       </dl>
@@ -48,7 +48,7 @@ function AccountInfo({ name, status, info }) {
 
 export function UserDetails({ user, title = 'User information', onClose }) {
   const info = [
-    ['Email', user.email], ['Phone', user.phone], ['Account type', user.accountType],
+    ['Email', user.email], ['Phone', user.phone], ['Account type', user.accountType === 'Unknown' ? null : user.accountType],
     ['Roles', user.roles.join(', ')], ['Company', user.companyName], ['Location', user.city],
     ['Joined', user.joined], ['User ID', user.id],
     ...(typeof user.isDeleted === 'boolean' ? [['Deleted', user.isDeleted ? 'Yes' : 'No']] : []),
@@ -102,13 +102,13 @@ export function CompanyReviewDialog({ company, onSave, onClose }) {
   async function review(event) {
     event.preventDefault()
     if (busy) return
+    const decision = event.nativeEvent.submitter?.value
+    if (decision !== 'accept' && decision !== 'refuse') return
     const data = new FormData(event.currentTarget)
-    const decision = data.get('decision')
-    if (decision !== 'approve' && decision !== 'reject') return
     setBusy(true)
     setError('')
     try {
-      await onSave({ isApproved: decision === 'approve', adminNote: data.get('adminNote') })
+      await onSave({ isApproved: decision === 'accept', adminNote: data.get('adminNote') })
       onClose()
     } catch (failure) {
       setError(failure.status === 409 ? 'This company may have changed. Refresh the company directory and review the latest record.' : failure.message)
@@ -121,22 +121,15 @@ export function CompanyReviewDialog({ company, onSave, onClose }) {
       <AccountInfo name={company.name} status={company.status} info={info} />
       {onSave ? (
         <form onSubmit={review} className="mt-4 space-y-4">
-          <fieldset disabled={busy} className="space-y-2">
-            <legend className="mb-2 text-xs font-semibold text-slate-700">Decision</legend>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="radio" name="decision" value="approve" required /> Approve
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="radio" name="decision" value="reject" required /> Reject
-            </label>
-            <label className="grid gap-2 pt-2 text-xs font-medium text-slate-700">Admin note
-              <textarea className="field w-full" name="adminNote" rows={3} maxLength={400} defaultValue={company.adminNote} />
-            </label>
-          </fieldset>
+          <label className="grid gap-2 text-xs font-medium text-slate-700">Admin note
+            <textarea className="field w-full" name="adminNote" rows={3} maxLength={400} defaultValue={company.adminNote} disabled={busy} />
+          </label>
+          {busy && <p role="status" className="text-xs text-slate-600">Saving decision...</p>}
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save decision'}</button>
+            <button type="submit" className="btn-secondary !text-red-700" value="refuse" disabled={busy}>Refuse</button>
+            <button type="submit" className="btn-primary" value="accept" disabled={busy}>Accept</button>
           </div>
         </form>
       ) : (
